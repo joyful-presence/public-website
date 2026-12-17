@@ -39,6 +39,8 @@
     <button class="tab-btn" data-tab="customers">Customers</button>
     <button class="tab-btn" data-tab="resources">Resources</button>
     <button class="tab-btn" data-tab="calendar">Calendar</button>
+    <button class="tab-btn" data-tab="credits">Credits</button>
+    <a class="tab-btn" href="payment-links.html" style="text-decoration:none;">Payment Links &rarr;</a>
   </div>
 
   <!-- ===================== SERVICES ===================== -->
@@ -260,6 +262,52 @@
     <div id="calendar-wrap"></div>
   </div>
 
+  <!-- ===================== CREDITS ===================== -->
+  <div class="tab-panel" id="tab-credits">
+    <div class="section-title-row"><h2 style="margin:0;">Session Credits</h2></div>
+    <p class="small-note">Give someone free session credits, or take credits away. Credits are for one specific session type. Removing credits does not refund any money &mdash; use the Refund button on the invoice for that.</p>
+
+    <div class="inline-form" style="flex-direction:column; align-items:stretch;">
+      <div style="display:flex; gap:10px; flex-wrap:wrap;">
+        <div class="form-group" style="flex:2; min-width:220px;">
+          <label>Customer email</label>
+          <input type="text" id="cred-email" list="cred-customers" placeholder="Start typing a name or email" autocomplete="off">
+          <datalist id="cred-customers"></datalist>
+        </div>
+        <div class="form-group" id="cred-name-group" style="display:none;">
+          <label>Name (new customer)</label>
+          <input type="text" id="cred-name">
+        </div>
+        <div class="form-group" style="flex:2; min-width:220px;">
+          <label>Session type</label>
+          <select id="cred-service"></select>
+        </div>
+        <div class="form-group" style="min-width:110px;">
+          <label># of sessions</label>
+          <input type="number" id="cred-count" value="1" min="1" max="100">
+        </div>
+      </div>
+      <div style="display:flex; gap:16px; flex-wrap:wrap; align-items:center; margin-top:12px;">
+        <div class="form-group" style="max-width:210px;">
+          <label>Awarded credits expire after (months)</label>
+          <input type="number" id="cred-months" value="12" min="1" max="120">
+        </div>
+        <label style="display:flex; align-items:center; gap:6px;"><input type="checkbox" id="cred-never" style="width:auto;"> Never expires</label>
+      </div>
+      <div id="cred-error"></div>
+      <div style="display:flex; gap:10px; margin-top:12px; flex-wrap:wrap;">
+        <button class="btn btn-primary" onclick="changeCredits('award')">Award Credits</button>
+        <button class="btn-small danger" onclick="changeCredits('remove')">Remove Credits</button>
+      </div>
+    </div>
+
+    <h3>Current balances</h3>
+    <div class="table-scroll"><table class="admin-table">
+      <thead><tr><th>Customer</th><th>Session type</th><th>Remaining</th><th>Next expiry</th><th></th></tr></thead>
+      <tbody id="credits-tbody"></tbody>
+    </table></div>
+  </div>
+
 </div>
 
 <div class="admin-shell" id="login-prompt" style="display:none; text-align:center;">
@@ -284,7 +332,7 @@ async function init() {
   document.getElementById("admin-email").textContent = data.admin.email;
   document.getElementById("admin-shell").style.display = "block";
 
-  document.querySelectorAll(".tab-btn").forEach((btn) => {
+  document.querySelectorAll(".tab-btn[data-tab]").forEach((btn) => {
     btn.addEventListener("click", () => switchTab(btn.dataset.tab));
   });
 
@@ -310,6 +358,7 @@ async function init() {
   loadSocialLinks();
   loadCalendar();
   addInvoiceItemRow();
+  loadCredits();
 }
 
 function switchTab(name) {
@@ -1065,6 +1114,112 @@ async function loadCalendar() {
 }
 
 init();
+
+// ==================== CREDITS (award / remove) ====================
+
+let creditCustomers = [];
+
+function credEsc(str) {
+  return String(str ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+function credShowError(msg, ok) {
+  const el = document.getElementById("cred-error");
+  el.innerHTML = msg ? `<div class="${ok ? "signed-in-box" : "error-note"}" style="margin-top:12px;">${credEsc(msg)}</div>` : "";
+}
+
+async function loadCredits() {
+  try {
+    const [credRes, custRes] = await Promise.all([
+      fetch(`${API_BASE}/admin/credits`, { credentials: "include" }),
+      fetch(`${API_BASE}/admin/customers-full`, { credentials: "include" }),
+    ]);
+    const credData = await credRes.json();
+    const custData = await custRes.json();
+    creditCustomers = custData.customers || [];
+
+    document.getElementById("cred-customers").innerHTML = creditCustomers
+      .map((c) => `<option value="${credEsc(c.email)}">${credEsc(c.name)}</option>`).join("");
+
+    const sel = document.getElementById("cred-service");
+    const prev = sel.value;
+    sel.innerHTML = (credData.services || [])
+      .map((sv) => `<option value="${credEsc(sv.id)}">${credEsc(sv.name)}${sv.duration_minutes ? ` (${sv.duration_minutes} min)` : ""}</option>`).join("");
+    if (prev) sel.value = prev;
+
+    const tbody = document.getElementById("credits-tbody");
+    tbody.innerHTML = "";
+    if (!credData.credits || !credData.credits.length) {
+      tbody.innerHTML = `<tr><td colspan="5" class="small-note">No one has active session credits right now.</td></tr>`;
+      return;
+    }
+    credData.credits.forEach((c) => {
+      const exp = c.next_expiry ? (String(c.next_expiry).startsWith("2099") ? "Never" : new Date(c.next_expiry).toLocaleDateString("en-US")) : "—";
+      const tr = document.createElement("tr");
+      tr.innerHTML = `
+        <td>${credEsc(c.customer_name)}<br><span class="small-note">${credEsc(c.customer_email)}</span></td>
+        <td>${credEsc(c.service_name || "(deleted service)")}</td>
+        <td>${c.remaining}</td>
+        <td>${exp}</td>
+        <td><button class="btn-small">Use in form</button></td>`;
+      tr.querySelector("button").addEventListener("click", () => {
+        document.getElementById("cred-email").value = c.customer_email;
+        document.getElementById("cred-service").value = c.redeemable_service_id;
+        document.getElementById("cred-count").value = 1;
+        document.getElementById("cred-email").scrollIntoView({ behavior: "smooth", block: "center" });
+      });
+      tbody.appendChild(tr);
+    });
+  } catch (err) {
+    credShowError("Could not load credits. Please refresh the page.");
+  }
+}
+
+document.addEventListener("input", (e) => {
+  if (e.target && e.target.id === "cred-email") {
+    const typed = e.target.value.trim().toLowerCase();
+    const known = creditCustomers.some((c) => String(c.email).toLowerCase() === typed);
+    document.getElementById("cred-name-group").style.display = typed && !known && typed.includes("@") ? "block" : "none";
+  }
+});
+
+async function changeCredits(action) {
+  credShowError("");
+  const email = document.getElementById("cred-email").value.trim().toLowerCase();
+  const serviceId = document.getElementById("cred-service").value;
+  const count = parseInt(document.getElementById("cred-count").value, 10);
+  if (!email) return credShowError("Enter the customer's email.");
+  if (!serviceId) return credShowError("Choose a session type.");
+  if (!(count >= 1 && count <= 100)) return credShowError("Enter a number of sessions between 1 and 100.");
+
+  const customer = creditCustomers.find((c) => String(c.email).toLowerCase() === email);
+  const body = { redeemable_service_id: serviceId, sessions: count };
+  if (customer) body.customer_id = customer.id;
+  else body.new_customer = { email, name: document.getElementById("cred-name").value.trim() };
+
+  if (action === "award") {
+    if (!customer && !body.new_customer.name) return credShowError("This email isn't a customer yet. Enter their name to create them.");
+    body.never_expires = document.getElementById("cred-never").checked;
+    body.expires_months = parseInt(document.getElementById("cred-months").value, 10) || 12;
+  } else {
+    if (!customer) return credShowError("No customer with that email was found.");
+    const label = document.getElementById("cred-service").selectedOptions[0].textContent;
+    if (!confirm(`Remove ${count} session credit${count === 1 ? "" : "s"} (${label}) from ${customer.name}?\n\nThis does not refund any money.`)) return;
+  }
+
+  const res = await fetch(`${API_BASE}/admin/credits/${action}`, {
+    method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) return credShowError(data.error || "That didn't work.");
+
+  credShowError(action === "award"
+    ? `Done. ${count} credit${count === 1 ? "" : "s"} awarded. New balance: ${data.remaining}.`
+    : `Done. ${count} credit${count === 1 ? "" : "s"} removed. New balance: ${data.remaining}.`, true);
+  document.getElementById("cred-name").value = "";
+  document.getElementById("cred-name-group").style.display = "none";
+  loadCredits();
+}
 </script>
 
 </body>
