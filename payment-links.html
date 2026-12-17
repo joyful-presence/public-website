@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<title>Payment Links | Joyfully Present Admin</title>
+<link rel="icon" type="image/x-icon" href="favicon.ico">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="favicon-16.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Dancing+Script:wght@400;500;600;700&family=Quicksand:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="booking.css">
+</head>
+<body>
+
+<div class="admin-header">
+  <a href="index.html" class="brand">
+    <img src="https://joyfullypresent.life/logo.png" alt="Joyfully Present Life Coaching">
+    <span>Admin</span>
+  </a>
+  <div>
+    <a href="admin.html" class="btn-small" style="margin-right:10px;">&larr; Back to Admin</a>
+    <span class="small-note" id="admin-email" style="margin-right:16px;"></span>
+    <a href="#" id="logout-link" class="btn-small">Sign out</a>
+  </div>
+</div>
+
+<div class="admin-shell" id="admin-shell" style="display:none;">
+
+  <div class="section-title-row"><h2 style="margin:0;">One-Time Payment Links</h2></div>
+  <p class="small-note">Create a private link for one specific person to pay one specific amount (for example, a discounted rate). You type exactly what appears on the invoice line. Each link can be paid only once. Then copy the link and email it to them.</p>
+
+  <div class="inline-form" style="flex-direction:column; align-items:stretch;">
+    <div style="display:flex; gap:10px; flex-wrap:wrap;">
+      <div class="form-group"><label>Customer name</label><input type="text" id="pl-name" maxlength="100"></div>
+      <div class="form-group"><label>Customer email</label><input type="email" id="pl-email" maxlength="254"></div>
+    </div>
+
+    <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:10px;">
+      <div class="form-group" style="flex:3; min-width:240px;">
+        <label>Invoice line (exactly what the customer will see)</label>
+        <input type="text" id="pl-desc" maxlength="200" placeholder="e.g. Single 60-minute session, special rate">
+      </div>
+      <div class="form-group" style="min-width:120px;">
+        <label>Amount to pay ($)</label>
+        <input type="number" id="pl-amount" step="0.01" min="0.50" placeholder="75.00">
+      </div>
+      <div class="form-group" style="min-width:140px;">
+        <label>Regular price ($, optional)</label>
+        <input type="number" id="pl-regular" step="0.01" min="0" placeholder="120.00">
+      </div>
+    </div>
+    <p class="small-note" style="margin:6px 0 0;">If you enter a regular price that is higher than the amount, the invoice also shows a small line such as &ldquo;Regular price $120.00 &mdash; special one-time price&rdquo;.</p>
+
+    <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:14px;">
+      <div class="form-group" style="flex:2; min-width:240px;"><label>Note on invoice (optional)</label><input type="text" id="pl-notes" maxlength="300"></div>
+      <div class="form-group" style="min-width:160px;"><label>Link expires in (days, optional)</label><input type="number" id="pl-expires" min="1" max="365" placeholder="no expiry"></div>
+    </div>
+
+    <div style="margin-top:16px;">
+      <label style="font-weight:600; font-size:0.85rem;">Payment methods to offer</label>
+      <div id="pl-methods" style="display:flex; gap:16px; margin-top:8px; flex-wrap:wrap;"></div>
+    </div>
+
+    <div id="pl-error"></div>
+    <button class="btn btn-primary" id="pl-create-btn" style="align-self:flex-start; margin-top:10px;" onclick="createLink()">Create Payment Link</button>
+  </div>
+
+  <div id="pl-result" style="display:none;" class="signed-in-box">
+    <strong>Link created.</strong> Copy it and send it to the customer:
+    <div style="display:flex; gap:8px; margin-top:10px; flex-wrap:wrap;">
+      <input type="text" id="pl-result-url" readonly style="flex:1; min-width:240px; padding:10px; border:1px solid var(--line); border-radius:8px;">
+      <button class="btn-small" id="pl-result-copy">Copy link</button>
+      <a class="btn-small" id="pl-result-mail" style="text-decoration:none; color:inherit;">Open in email</a>
+    </div>
+  </div>
+
+  <h3 style="margin-top:36px;">Your payment links</h3>
+  <div class="table-scroll"><table class="admin-table">
+    <thead><tr><th>Customer</th><th>Invoice line</th><th>Amount</th><th>Status</th><th>Expires</th><th></th></tr></thead>
+    <tbody id="links-tbody"></tbody>
+  </table></div>
+</div>
+
+<div class="admin-shell" id="login-prompt" style="display:none; text-align:center;">
+  <p>You're not signed in.</p>
+  <a href="admin-login.html" class="btn btn-primary">Go to Login</a>
+</div>
+
+<script src="app-config.js"></script>
+<script>
+function esc(s) {
+  return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+function linkUrl(token) {
+  return `${location.origin}/pay.html?token=${encodeURIComponent(token)}`;
+}
+
+async function init() {
+  const res = await fetch(`${API_BASE}/admin/me`, { credentials: "include" });
+  const data = await res.json();
+  if (!data.admin) { document.getElementById("login-prompt").style.display = "block"; return; }
+  document.getElementById("admin-email").textContent = data.admin.email;
+  document.getElementById("admin-shell").style.display = "block";
+
+  document.getElementById("logout-link").addEventListener("click", async (e) => {
+    e.preventDefault();
+    await fetch(`${API_BASE}/admin/logout`, { method: "POST", credentials: "include" });
+    location.href = "admin-login.html";
+  });
+
+  loadMethods();
+  loadLinks();
+}
+
+async function loadMethods() {
+  const res = await fetch(`${API_BASE}/admin/payment-settings`, { credentials: "include" });
+  const data = await res.json();
+  const s = data.settings || {};
+  const methods = [];
+  if (s.stripe_enabled) methods.push("stripe");
+  if (s.paypal_enabled) methods.push("paypal");
+  if (s.zelle_enabled) methods.push("zelle");
+  if (s.venmo_enabled) methods.push("venmo");
+  document.getElementById("pl-methods").innerHTML = methods.length
+    ? methods.map((m) => `<label style="display:flex; align-items:center; gap:6px;"><input type="checkbox" class="pl-method" value="${m}" ${m === "stripe" || m === "paypal" ? "checked" : ""} style="width:auto;"> ${m[0].toUpperCase() + m.slice(1)}</label>`).join("")
+    : `<span class="small-note">No payment methods enabled yet. Set them up in Admin &gt; Payment Settings.</span>`;
+}
+
+function showError(msg) {
+  document.getElementById("pl-error").innerHTML = msg ? `<div class="error-note" style="margin-top:12px;">${esc(msg)}</div>` : "";
+}
+
+async function createLink() {
+  showError("");
+  const name = document.getElementById("pl-name").value.trim();
+  const email = document.getElementById("pl-email").value.trim();
+  const description = document.getElementById("pl-desc").value.trim();
+  const amount = parseFloat(document.getElementById("pl-amount").value);
+  const regularRaw = document.getElementById("pl-regular").value;
+  const regular = regularRaw ? parseFloat(regularRaw) : null;
+  const expiresRaw = document.getElementById("pl-expires").value;
+
+  if (!name || !email) return showError("Please enter the customer's name and email.");
+  if (!description) return showError("Please type what the invoice line should say.");
+  if (!(amount >= 0.5)) return showError("The amount must be at least $0.50.");
+
+  const methods = Array.from(document.querySelectorAll(".pl-method:checked")).map((el) => el.value);
+  if (!methods.length) return showError("Choose at least one payment method.");
+
+  const btn = document.getElementById("pl-create-btn");
+  btn.disabled = true;
+  btn.textContent = "Creating…";
+  try {
+    const res = await fetch(`${API_BASE}/admin/payment-links`, {
+      method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        customer_name: name,
+        customer_email: email,
+        description,
+        amount_cents: Math.round(amount * 100),
+        regular_price_cents: regular ? Math.round(regular * 100) : null,
+        notes: document.getElementById("pl-notes").value.trim(),
+        expires_in_days: expiresRaw ? parseInt(expiresRaw, 10) : null,
+        allowed_payment_methods: methods,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) return showError(data.error || "Could not create the link.");
+
+    const url = linkUrl(data.token);
+    const box = document.getElementById("pl-result");
+    box.style.display = "block";
+    document.getElementById("pl-result-url").value = url;
+    const subject = encodeURIComponent("Your payment link from Joyfully Present Life Coaching");
+    const body = encodeURIComponent(`Hi ${name},\n\nHere is your private payment link for ${description} (${formatMoney(Math.round(amount * 100))}):\n\n${url}\n\nThis link can be used once. Questions? Just reply to this email.\n\nWarmly,\nJoyfully Present Life Coaching`);
+    document.getElementById("pl-result-mail").href = `mailto:${encodeURIComponent(email)}?subject=${subject}&body=${body}`;
+    document.getElementById("pl-result-copy").onclick = () => copyText(url, document.getElementById("pl-result-copy"));
+
+    ["pl-name", "pl-email", "pl-desc", "pl-amount", "pl-regular", "pl-notes", "pl-expires"].forEach((id) => { document.getElementById(id).value = ""; });
+    loadLinks();
+  } catch (err) {
+    showError("Something went wrong. Please try again.");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Create Payment Link";
+  }
+}
+
+async function copyText(text, btn) {
+  try {
+    await navigator.clipboard.writeText(text);
+    const old = btn.textContent;
+    btn.textContent = "Copied!";
+    setTimeout(() => { btn.textContent = old; }, 1400);
+  } catch (err) {
+    prompt("Copy this link:", text);
+  }
+}
+
+function statusLabel(s) {
+  return ({ sent: "Waiting for payment", paid: "Paid", void: "Cancelled / expired", refunded: "Refunded", refunding: "Refunding" })[s] || s;
+}
+
+async function loadLinks() {
+  const res = await fetch(`${API_BASE}/admin/payment-links`, { credentials: "include" });
+  const data = await res.json();
+  const tbody = document.getElementById("links-tbody");
+  tbody.innerHTML = "";
+  if (!data.links || !data.links.length) {
+    tbody.innerHTML = `<tr><td colspan="6" class="small-note">No payment links yet.</td></tr>`;
+    return;
+  }
+  data.links.forEach((l) => {
+    const tr = document.createElement("tr");
+    const open = l.status === "sent" || l.status === "draft";
+    tr.innerHTML = `
+      <td>${esc(l.customer_name)}<br><span class="small-note">${esc(l.customer_email)}</span></td>
+      <td>${esc(l.description || "")}</td>
+      <td>${formatMoney(l.amount_cents)}</td>
+      <td>${esc(statusLabel(l.status))}${l.status === "paid" && l.payment_provider ? `<br><span class="small-note">via ${esc(l.payment_provider)}</span>` : ""}</td>
+      <td>${l.expires_at ? new Date(l.expires_at).toLocaleDateString("en-US") : "—"}</td>
+      <td style="display:flex; gap:6px; flex-wrap:wrap;">
+        ${open ? `<button class="btn-small" data-copy>Copy link</button>` : ""}
+        ${open ? `<button class="btn-small" data-markpaid>Mark Paid</button>` : ""}
+        ${open ? `<button class="btn-small danger" data-void>Cancel link</button>` : ""}
+      </td>`;
+    tbody.appendChild(tr);
+
+    const copy = tr.querySelector("[data-copy]");
+    if (copy) copy.addEventListener("click", () => copyText(linkUrl(l.invoice_access_token), copy));
+
+    const mp = tr.querySelector("[data-markpaid]");
+    if (mp) mp.addEventListener("click", async () => {
+      if (!confirm("Mark this link as paid? Use this only if they paid you another way (Zelle, Venmo, cash). The link will stop working.")) return;
+      await fetch(`${API_BASE}/admin/invoices/${l.invoice_id}`, {
+        method: "PATCH", credentials: "include", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "paid" }),
+      });
+      loadLinks();
+    });
+
+    const v = tr.querySelector("[data-void]");
+    if (v) v.addEventListener("click", async () => {
+      if (!confirm("Cancel this link? The customer will no longer be able to pay it.")) return;
+      const r = await fetch(`${API_BASE}/admin/payment-links/${l.id}/void`, { method: "POST", credentials: "include" });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) alert(d.error || "Could not cancel the link.");
+      loadLinks();
+    });
+  });
+}
+
+init();
+</script>
+</body>
+</html>
