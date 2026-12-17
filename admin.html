@@ -133,6 +133,13 @@
       <div class="form-group" style="flex:2;"><label>Reason</label><input type="text" id="block-reason"></div>
       <button class="btn btn-primary" onclick="addBlockedDate()">Block Date</button>
     </div>
+    <p class="small-note" style="margin-top:-8px;">Or block a whole stretch of days at once (vacations, holidays). Every day from the first date through the last date is blocked, and days that are already blocked are skipped.</p>
+    <div class="inline-form">
+      <div class="form-group"><label>From</label><input type="date" id="block-range-start"></div>
+      <div class="form-group"><label>Through</label><input type="date" id="block-range-end"></div>
+      <div class="form-group" style="flex:2;"><label>Reason</label><input type="text" id="block-range-reason" placeholder="e.g. Holiday break"></div>
+      <button class="btn btn-primary" onclick="addBlockedRange()">Block Date Range</button>
+    </div>
     <div class="table-scroll"><table class="admin-table">
       <thead><tr><th>Date</th><th>Reason</th><th></th></tr></thead>
       <tbody id="blocked-tbody"></tbody>
@@ -755,6 +762,25 @@ async function addBlockedDate() {
   });
   document.getElementById("block-date").value = "";
   document.getElementById("block-reason").value = "";
+  loadBlockedDates();
+}
+
+async function addBlockedRange() {
+  const start = document.getElementById("block-range-start").value;
+  const end = document.getElementById("block-range-end").value;
+  const reason = document.getElementById("block-range-reason").value.trim();
+  if (!start || !end) { alert("Pick both a first and last date."); return; }
+  if (end < start) { alert("The last date can't be before the first date."); return; }
+  const res = await fetch(`${API_BASE}/admin/blocked-dates/range`, {
+    method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ start_date: start, end_date: end, reason }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) { alert(data.error || "Could not block those dates."); return; }
+  alert(`Blocked ${data.added} day${data.added === 1 ? "" : "s"}${data.skipped ? ` (${data.skipped} already blocked)` : ""}.`);
+  document.getElementById("block-range-start").value = "";
+  document.getElementById("block-range-end").value = "";
+  document.getElementById("block-range-reason").value = "";
   loadBlockedDates();
 }
 
